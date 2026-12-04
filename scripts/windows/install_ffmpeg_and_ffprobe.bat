@@ -8,8 +8,8 @@ if not defined PROJECT_ROOT_DIR (
     echo ERROR: Failed to define project root directory.
     exit /b 1
 )
-call "%~dp0PROJECT_WINDOWS_BIN_DIR.bat"
-if not defined PROJECT_WINDOWS_BIN_DIR (
+call "%~dp0PROJECT_BIN_DIR.bat"
+if not defined PROJECT_BIN_DIR (
     echo ERROR: Failed to define project windows binary directory.
     exit /b 1
 )
@@ -21,10 +21,10 @@ set "DOWNLOAD_URLS[1]=%GITHUB_YT_DLP_FFMPEG_BUILDS_LATEST_RELEASE_URL%/ffmpeg-ma
 set "DOWNLOAD_URLS[2]=%GITHUB_YT_DLP_FFMPEG_BUILDS_LATEST_RELEASE_URL%/ffmpeg-master-latest-winarm64-gpl.zip"
 
 REM Define output directories, temporary directories and executable locations
-set "OUTPUT_FILE=%PROJECT_WINDOWS_BIN_DIR%\ffmpeg.zip"
-set "EXTRACT_DIR=%PROJECT_WINDOWS_BIN_DIR%\ffmpeg_temp"
-set "FFMPEG_PATH=%PROJECT_WINDOWS_BIN_DIR%\ffmpeg.exe"
-set "FFPROBE_PATH=%PROJECT_WINDOWS_BIN_DIR%\ffprobe.exe"
+set "OUTPUT_FILE=%PROJECT_BIN_DIR%\ffmpeg.zip"
+set "EXTRACT_DIR=%PROJECT_BIN_DIR%\ffmpeg_temp"
+set "FFMPEG_PATH=%PROJECT_BIN_DIR%\ffmpeg.exe"
+set "FFPROBE_PATH=%PROJECT_BIN_DIR%\ffprobe.exe"
 
 REM Detect native Windows architecture
 echo.
@@ -34,7 +34,7 @@ if defined PROCESSOR_ARCHITEW6432 (
 ) else (
     set "FOUND_PROCESSOR_ARCHITECTURE=%PROCESSOR_ARCHITECTURE%"
 )
-echo Successfully found Windows architecture: %FOUND_PROCESSOR_ARCHITECTURE%
+echo Successfully found Windows architecture: %FOUND_PROCESSOR_ARCHITECTURE%.
 
 REM Select the appropriate FFmpeg build
 echo.
@@ -46,28 +46,28 @@ if /i "%FOUND_PROCESSOR_ARCHITECTURE%"=="x86" (
 ) else if /i "%FOUND_PROCESSOR_ARCHITECTURE%"=="ARM64" (
     set "DOWNLOAD_URL=%DOWNLOAD_URLS[2]%"
 ) else (
-    echo Error: Unsupported Windows architecture '%FOUND_PROCESSOR_ARCHITECTURE%'
+    echo Error: Unsupported Windows architecture '%FOUND_PROCESSOR_ARCHITECTURE%'.
     exit /b 1
 )
-echo Successfully selected download url '%DOWNLOAD_URL%'
+echo Successfully selected download url '%DOWNLOAD_URL%'.
 
 REM Create Windows binary directory
 echo.
-echo Creating Windows binary directory at '%PROJECT_WINDOWS_BIN_DIR%'...
-if not exist "%PROJECT_WINDOWS_BIN_DIR%" (
-    mkdir "%PROJECT_WINDOWS_BIN_DIR%"
+echo Creating Windows binary directory at '%PROJECT_BIN_DIR%'...
+if not exist "%PROJECT_BIN_DIR%" (
+    mkdir "%PROJECT_BIN_DIR%"
     if errorlevel 1 (
         echo Error: Failed to create Windows binary directory.
         exit /b 1
     )
 )
-echo Successfully created Windows binary directory
+echo Successfully created Windows binary directory.
 
 REM Download FFmpeg
 echo.
 echo Downloading FFmpeg...
-echo Source: %DOWNLOAD_URL%
-echo Destination: %OUTPUT_FILE%
+echo Source: %DOWNLOAD_URL%.
+echo Destination: %OUTPUT_FILE%.
 curl.exe --location --fail --output "%OUTPUT_FILE%" "%DOWNLOAD_URL%"
 if errorlevel 1 (
     echo Error: Failed to download FFmpeg.
@@ -188,8 +188,8 @@ echo.
 echo FFmpeg installed successfully!
 echo.
 echo Architecture: %FOUND_PROCESSOR_ARCHITECTURE%
-echo FFmpeg:       %PROJECT_WINDOWS_BIN_DIR%\ffmpeg.exe
-echo FFprobe:      %PROJECT_WINDOWS_BIN_DIR%\ffprobe.exe
+echo FFmpeg:       %PROJECT_BIN_DIR%\ffmpeg.exe
+echo FFprobe:      %PROJECT_BIN_DIR%\ffprobe.exe
 endlocal
 exit /b 0
 

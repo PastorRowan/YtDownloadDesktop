@@ -11,10 +11,12 @@ class DownloadQueue:
 
     def __init__(self) -> None:
         self._downloadDatas: Types.DownloadDatas = {}
-        self._downloadDatasRLock: threading.RLock = threading.RLock()
-        self._condition = threading.Condition(self._downloadDatasRLock)
+        self._lock: threading.RLock = threading.RLock()
+        self._condition = threading.Condition(self._lock)
+        self._currentDownloadId: Types.DownloadData.Id | None = None
+        self._currentDownloadCancelEvent: threading.Event | None = None
         self._worker: threading.Thread = threading.Thread(
-            target=self._download,
+            target=self._downloadWorker,
             daemon=True
         )
         self._worker.start()
@@ -28,7 +30,7 @@ class DownloadQueue:
     ) -> Types.DownloadData | None:
         return self._downloadDatas.get(downloadId)
 
-    def _download(self) -> None:
+    def _downloadWorker(self) -> None:
         UPDATE_INTERVAL: float = 1.5
         while True:
 
@@ -36,15 +38,23 @@ class DownloadQueue:
                 while not self._downloadDatas:
                     self._condition.wait()
 
+            downloadData: Types.DownloadData | None = None
+            downloadDataId: Types.DownloadData.Id = -1
+            downloadCancelEvent: threading.Event | None = None
+
+            yt_dlp = None
+
             try:
 
-                downloadData: Types.DownloadData | None = None
-                downloadDataId: Types.DownloadData.Id = -1
+                import yt_dlp
 
-                with self._downloadDatasRLock:
+                with self._lock:
                     downloadData = next(iter(self._downloadDatas.values()), None)
                     if downloadData is not None:
                         downloadDataId = downloadData.id
+                        downloadCancelEvent = threading.Event()
+                        self._currentDownloadId = downloadDataId
+                        self._currentDownloadCancelEvent = downloadCancelEvent
                     else:
                         raise Exception("downloadData is None because queue is empty")
 
@@ -72,6 +82,9 @@ class DownloadQueue:
                     nonlocal downloadDataId
                     nonlocal last_update_time
 
+                    if downloadCancelEvent is not None and downloadCancelEvent.is_set():
+                        raise yt_dlp.utils.DownloadCancelled("Download cancelled by user")
+
                     now: float = time.time()
 
                     # throttle downloadData updates
@@ -91,7 +104,7 @@ class DownloadQueue:
 
                     title: Types.DownloadData.Title = infoDict.get("title")
 
-                    if self._downloadDatasRLock.acquire(blocking=False):
+                    if self._lock.acquire(blocking=False):
                         try:
                             downloadData: Types.DownloadData | None = self._getDownloadDataById(downloadDataId)
                             if downloadData is None:
@@ -106,7 +119,7 @@ class DownloadQueue:
                         except Exception as e:
                             print(f"Error: failed to update download data with id '{downloadDataId}' for download with ")
                         finally:
-                            self._downloadDatasRLock.release()
+                            self._lock.release()
 
                 downloadOptions = {
                     "ffmpeg_location": str(Paths.ffmpeg()),
@@ -196,8 +209,6 @@ class DownloadQueue:
                     if value is not None
                 }
 
-                import yt_dlp
-
                 with yt_dlp.YoutubeDL(downloadOptions) as ydl_download: 
 
                     infoDict = ydl_download.extract_info(
@@ -206,13 +217,24 @@ class DownloadQueue:
                     )
 
             except Exception as e:
-                print("Failed to download media: ", e)
+                if (
+                    yt_dlp is not None and
+                    isinstance(e, yt_dlp.utils.DownloadCancelled)
+                ):
+                    print(f"Download '{downloadDataId}' was cancelled.")
+                else:
+                    print("Failed to download media: ", e)
+
             finally:
                 if downloadData is not None:
+                    with self._lock:
+                        if self._currentDownloadId == downloadData.id:
+                            self._currentDownloadId = None
+                            self._currentDownloadCancelEvent = None
                     self.removeDownloadById(downloadData.id)
 
     def getDownloads(self) -> Types.DownloadDatas:
-        with self._downloadDatasRLock:
+        with self._lock:
             return copy.deepcopy(self._downloadDatas)
 
     def addDownload(
@@ -220,7 +242,7 @@ class DownloadQueue:
         downloadData: Types.DownloadData
     ) -> bool:
         try:
-            with self._downloadDatasRLock:
+            with self._lock:
                 if downloadData.id in self._downloadDatas:
                     return False
                 self._downloadDatas[downloadData.id] = downloadData
@@ -235,18 +257,13 @@ class DownloadQueue:
         downloadId: Types.DownloadData.Id
     ) -> bool:
         try:
-            with self._downloadDatasRLock:
-
-                downloadData: Types.DownloadData | None = self._getDownloadDataById(downloadId)
-
-                if downloadData is not None:
-                    return self._downloadDatas.pop(
-                        downloadId,
-                        None
-                    ) is not None
-
-                return False
-
+            with self._lock:
+                # Stop the active download if it matches.
+                if self._currentDownloadId == downloadId:
+                    if self._currentDownloadCancelEvent is not None:
+                        self._currentDownloadCancelEvent.set()
+                downloadData = self._downloadDatas.pop(downloadId, None)
+                return downloadData is not None
         except Exception as e:
             print("Failed to remove download from DownloadQueue: ", e)
             return False

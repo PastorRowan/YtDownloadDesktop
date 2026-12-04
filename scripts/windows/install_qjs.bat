@@ -7,8 +7,8 @@ if not defined PROJECT_ROOT_DIR (
     echo ERROR: Failed to define project root directory.
     exit /b 1
 )
-call "%~dp0PROJECT_WINDOWS_BIN_DIR.bat"
-if not defined PROJECT_WINDOWS_BIN_DIR (
+call "%~dp0PROJECT_BIN_DIR.bat"
+if not defined PROJECT_BIN_DIR (
     echo ERROR: Failed to define project windows binary directory.
     exit /b 1
 )
@@ -251,8 +251,8 @@ echo Successfully tested output QuickJS executable.
 
 REM Create the output directory if it does not already exist.
 echo.
-echo Creating Windows binary directory at '%PROJECT_WINDOWS_BIN_DIR%'...
-if not exist "%PROJECT_WINDOWS_BIN_DIR%" mkdir "%PROJECT_WINDOWS_BIN_DIR%"
+echo Creating Windows binary directory at '%PROJECT_BIN_DIR%'...
+if not exist "%PROJECT_BIN_DIR%" mkdir "%PROJECT_BIN_DIR%"
 if errorlevel 1 (
     echo ERROR: Failed to create Windows binary directory.
     popd
@@ -263,9 +263,9 @@ echo Succesfully created Windows binary directory.
 REM Copy the compiled QuickJS executable into the Windows binary directory.
 echo.
 echo Copying QuickJS executable...
-echo from '%QJS_SOURCE_DIR%\qjs.exe'
-echo to '%PROJECT_WINDOWS_BIN_DIR%\qjs.exe'
-copy /Y "%QJS_OUTPUT_EXECUTABLE_PATH%" "%PROJECT_WINDOWS_BIN_DIR%\qjs.exe" >nul
+echo from '%QJS_SOURCE_DIR%\qjs.exe'.
+echo to '%PROJECT_BIN_DIR%\qjs.exe'.
+copy /Y "%QJS_OUTPUT_EXECUTABLE_PATH%" "%PROJECT_BIN_DIR%\qjs.exe" >nul
 if errorlevel 1 (
     echo ERROR: Failed to copy QuickJS executable.
     popd

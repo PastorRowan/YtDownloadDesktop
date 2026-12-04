@@ -3,6 +3,7 @@ from InfoDict import InfoDict
 
 from dataclasses import dataclass, field
 from enum import Enum
+import threading
 from typing import ClassVar
 import itertools
 
@@ -51,6 +52,7 @@ class AudioData:
 @dataclass
 class DownloadData:
 
+    _id_counter_lock: ClassVar[threading.RLock] = threading.RLock()
     _id_counter: ClassVar[itertools.count] = itertools.count(start=1)
 
     type Id = int
@@ -64,7 +66,12 @@ class DownloadData:
     type TotalBytes = int | None
     type Progress = float
 
-    id: Id = field(default_factory=lambda: next(DownloadData._id_counter))
+    @staticmethod
+    def getNextId() -> int:
+        with DownloadData._id_counter_lock:
+            return next(DownloadData._id_counter)
+
+    id: Id = field(default_factory=getNextId)
     url: Url = None
     isVideoDownload: IsVideoDownload = True
     isAudioDownload: IsAudioDownload = True
