@@ -6,15 +6,15 @@ import threading
 import time
 import os
 import copy
+from collections.abc import Iterable
 
-class DownloadQueue:
+class DownloadDataQueue:
 
     def __init__(self) -> None:
         self._downloadDatas: Types.DownloadDatas = {}
         self._lock: threading.RLock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._currentDownloadId: Types.DownloadData.Id | None = None
-        self._currentDownloadCancelEvent: threading.Event | None = None
         self._worker: threading.Thread = threading.Thread(
             target=self._downloadWorker,
             daemon=True
@@ -30,6 +30,94 @@ class DownloadQueue:
     ) -> Types.DownloadData | None:
         return self._downloadDatas.get(downloadId)
 
+    def getDownloadDataById(
+        self,
+        downloadId: Types.DownloadData.Id
+    ) -> Types.DownloadData | None:
+        with self._lock:
+            return copy.deepcopy(self._getDownloadDataById(downloadId))
+
+    def _getDownloadDatas(self) -> Types.DownloadDatas:
+        return self._downloadDatas
+
+    def getDownloadDatas(self) -> Types.DownloadDatas:
+        with self._lock:
+            return copy.deepcopy(self._getDownloadDatas())
+
+    def _addDownloadData(
+        self,
+        downloadData: Types.DownloadData
+    ) -> bool:
+        if downloadData.id in self._downloadDatas:
+            return False
+        self._downloadDatas[downloadData.id] = downloadData
+        self._condition.notify()
+        return True
+
+    def addDownloadData(
+        self,
+        downloadData: Types.DownloadData
+    ) -> bool:
+        try:
+            with self._lock:
+                return self._addDownloadData(downloadData)
+        except Exception as e:
+            print(f"Failed to add download '{downloadData}' to DownloadQueue: ", e)
+            return False
+
+    def _doesDownloadDataExist(
+        self,
+        downloadDataId: Types.DownloadData.Id
+    ) -> bool:
+        downloadData = self._getDownloadDataById(downloadDataId)
+        return downloadData is not None
+
+    def doesDownloadDataExist(
+        self,
+        downloadDataId: Types.DownloadData.Id
+    ) -> bool:
+        try:
+            with self._lock:
+                return self._doesDownloadDataExist(downloadDataId)
+        except Exception as e:
+            print(f"Failed to check if download data with id '{downloadDataId}' exists in download data queue: ", e)
+            return False
+
+    def _removeDownloadDataById(
+        self,
+        downloadId: Types.DownloadData.Id
+    ) -> bool:
+        downloadData = self._downloadDatas.pop(downloadId, None)
+        return downloadData is not None
+
+    def removeDownloadDataById(
+        self,
+        downloadId: Types.DownloadData.Id
+    ) -> bool:
+        try:
+            with self._lock:
+                return self._removeDownloadDataById(downloadId)
+        except Exception as e:
+            print("Failed to remove download from DownloadQueue: ", e)
+            return False
+
+    def _removeDownloadDatasById(
+        self,
+        downloadIds: Iterable[Types.DownloadData.Id]
+    ) -> None:
+        for downloadId in downloadIds:
+            self._removeDownloadDataById(downloadId)
+
+    def removeDownloadDatasById(
+        self,
+        downloadIds: Iterable[Types.DownloadData.Id]
+    ) -> None:
+        try:
+            with self._lock:
+                self._removeDownloadDatasById(downloadIds)
+        except Exception as e:
+            print(f"Failed to remove downloads with ids '{downloadIds}' from DownloadQueue: ", e)
+
     def _downloadWorker(self) -> None:
         UPDATE_INTERVAL: float = 1.5
         while True:
@@ -40,7 +128,6 @@ class DownloadQueue:
 
             downloadData: Types.DownloadData | None = None
             downloadDataId: Types.DownloadData.Id = -1
-            downloadCancelEvent: threading.Event | None = None
 
             yt_dlp = None
 
@@ -61,7 +148,7 @@ class DownloadQueue:
                 if (
                     downloadData is None
                 ) or (
-                    downloadDataId is None
+                    downloadDataId <= -1
                 ) or (
                     (
                         not downloadData.isVideoDownload and
@@ -73,17 +160,12 @@ class DownloadQueue:
                     continue
 
                 if downloadData.url == None:
-                    print(f"Error: download with id '{downloadData.id}' has no url, removing download from DownloadQueue")
-                    self.removeDownloadById(downloadData.id)
-                    continue
+                    raise Exception(f"Error: download with id '{downloadData.id}' has no url, removing download from DownloadQueue")
 
                 last_update_time: float = 0.0
                 def progressHook(data):
                     nonlocal downloadDataId
                     nonlocal last_update_time
-
-                    if downloadCancelEvent is not None and downloadCancelEvent.is_set():
-                        raise yt_dlp.utils.DownloadCancelled("Download cancelled by user")
 
                     now: float = time.time()
 
@@ -92,6 +174,13 @@ class DownloadQueue:
                         return
 
                     last_update_time = now
+
+                    # Check whether the download still exists.
+                    doesDownloadDataExist = self.doesDownloadDataExist(downloadDataId)
+
+                    if not doesDownloadDataExist:
+                        print(f"Download with id '{downloadDataId}' was removed. Cancelling download...")
+                        raise yt_dlp.utils.DownloadError(f"Download '{downloadDataId}' was cancelled")
 
                     downloadedBytes: Types.DownloadData.DownloadedBytes = data.get("downloaded_bytes")
                     totalBytes: Types.DownloadData.TotalBytes = data.get("total_bytes") or data.get("total_bytes_estimate")
@@ -108,7 +197,7 @@ class DownloadQueue:
                         try:
                             downloadData: Types.DownloadData | None = self._getDownloadDataById(downloadDataId)
                             if downloadData is None:
-                                return
+                                raise Exception(f"Failed to get download data with id '{downloadDataId}' during update")
                             if downloadedBytes is not None:
                                 downloadData.downloadedBytes = downloadedBytes
                             if totalBytes is not None:
@@ -117,7 +206,7 @@ class DownloadQueue:
                             if title is not None:
                                 downloadData.title = title
                         except Exception as e:
-                            print(f"Error: failed to update download data with id '{downloadDataId}' for download with ")
+                            print(f"Error: failed to update download data with id '{downloadDataId}': ", e)
                         finally:
                             self._lock.release()
 
@@ -217,53 +306,11 @@ class DownloadQueue:
                     )
 
             except Exception as e:
-                if (
-                    yt_dlp is not None and
-                    isinstance(e, yt_dlp.utils.DownloadCancelled)
-                ):
-                    print(f"Download '{downloadDataId}' was cancelled.")
-                else:
-                    print("Failed to download media: ", e)
+                print("Failed to download media or download was cancelled: ", e)
 
             finally:
                 if downloadData is not None:
                     with self._lock:
                         if self._currentDownloadId == downloadData.id:
                             self._currentDownloadId = None
-                            self._currentDownloadCancelEvent = None
-                    self.removeDownloadById(downloadData.id)
-
-    def getDownloads(self) -> Types.DownloadDatas:
-        with self._lock:
-            return copy.deepcopy(self._downloadDatas)
-
-    def addDownload(
-        self,
-        downloadData: Types.DownloadData
-    ) -> bool:
-        try:
-            with self._lock:
-                if downloadData.id in self._downloadDatas:
-                    return False
-                self._downloadDatas[downloadData.id] = downloadData
-                self._condition.notify()
-                return True
-        except Exception as e:
-            print("Failed to add download to DownloadQueue: ", e)
-            return False
-
-    def removeDownloadById(
-        self,
-        downloadId: Types.DownloadData.Id
-    ) -> bool:
-        try:
-            with self._lock:
-                # Stop the active download if it matches.
-                if self._currentDownloadId == downloadId:
-                    if self._currentDownloadCancelEvent is not None:
-                        self._currentDownloadCancelEvent.set()
-                downloadData = self._downloadDatas.pop(downloadId, None)
-                return downloadData is not None
-        except Exception as e:
-            print("Failed to remove download from DownloadQueue: ", e)
-            return False
+                    self.removeDownloadDataById(downloadData.id)

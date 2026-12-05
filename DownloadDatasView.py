@@ -35,6 +35,16 @@ class DownloadDatasView(ttk.Frame):
             expand=True
         )
 
+    def getDownloadDataIds(
+        self
+    ) -> tuple[ Types.DownloadData.Id, ... ]:
+        return tuple(self.downloadDataViews.keys())
+
+    def getSelectedDownloadDataIds(
+        self
+    ) -> tuple[ Types.DownloadData.Id, ... ]:
+        return tuple(self.selectedDownloadDataViews.keys())
+
     def addDownload(
         self,
         downloadData: Types.DownloadData
@@ -93,6 +103,10 @@ class DownloadDatasView(ttk.Frame):
         )
         if downloadDataView is not None:
             downloadDataView.destroy()
+        self.selectedDownloadDataViews.pop(
+            downloadId,
+            None
+        )
 
     def removeDownloadsByIds(
         self,
@@ -123,3 +137,4 @@ class DownloadDatasView(ttk.Frame):
         for downloadDataView in self.downloadDataViews.values():
             downloadDataView.destroy()
         self.downloadDataViews.clear()
+        self.selectedDownloadDataViews.clear()

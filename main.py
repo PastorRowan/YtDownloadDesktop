@@ -1,6 +1,6 @@
 
 import Types
-from DownloadQueue import DownloadQueue
+from DownloadDataQueue import DownloadDataQueue
 from DownloadDatasView import DownloadDatasView
 import utils
 import yt_dlp_package_manager
@@ -17,7 +17,7 @@ def main():
     MIN_CONTENT_WIDTH: int = 600
     MAX_CONTENT_WIDTH: int = 1600
 
-    downloadQueue: DownloadQueue = DownloadQueue()
+    downloadDataQueue: DownloadDataQueue = DownloadDataQueue()
 
     root: tk.Tk = tk.Tk()
     root.title("YtDownloadDesktop")
@@ -109,6 +109,7 @@ def main():
         text="Download Settings:",
         padding=10
     )
+    downloadSettingsFrame.pack()
 
     # Media selection
     downloadVideoBooleanVar: tk.BooleanVar = tk.BooleanVar(value=True)
@@ -319,24 +320,42 @@ def main():
     )
     downloadButton.pack(anchor="center")
 
-    downloadSettingsFrame.pack()
+    deleteAllSelectedDownloadsButton: ttk.Button = ttk.Button(
+        master=downloadSettingsFrame,
+        text="Delete all selected downloads"
+    )
+    deleteAllSelectedDownloadsButton.pack(anchor="center")
 
     downloadDatasView: DownloadDatasView = DownloadDatasView(
         master=contentFrame
     )
     downloadDatasView.pack(fill="x", expand=True)
 
-    def updateDownloadQueueView() -> None:
-        downloadDatas: Types.DownloadDatas = downloadQueue.getDownloads()
+    def _updateDownloadDatasView() -> None:
+        downloadDatas: Types.DownloadDatas = downloadDataQueue.getDownloadDatas()
         downloadDatasView.updateDownloads(downloadDatas)
+
+    def _scheduleUpdateDownloadDatasView(
+        ms: int = 2000
+    ) -> None:
+        _updateDownloadDatasView()
         root.after(
-            ms=2000,
-            func=updateDownloadQueueView
+            ms=ms,
+            func=_scheduleUpdateDownloadDatasView
         )
 
     root.after(
         ms=0,
-        func=updateDownloadQueueView
+        func=_scheduleUpdateDownloadDatasView
+    )
+
+    def _onDeleteAllSelectedDownloads() -> None:
+        selectedDownloadDataIds = downloadDatasView.getSelectedDownloadDataIds()
+        downloadDataQueue.removeDownloadDatasById(selectedDownloadDataIds)
+        _scheduleUpdateDownloadDatasView(ms=0)
+
+    deleteAllSelectedDownloadsButton.configure(
+        command=_onDeleteAllSelectedDownloads
     )
 
     def _onDownloadRequest() -> None:
@@ -418,7 +437,7 @@ def main():
                 downloadData.title = youtubeVideoMetadata.title
 
             # Submit the download to the queue.
-            if not downloadQueue.addDownload(downloadData):
+            if not downloadDataQueue.addDownloadData(downloadData):
                 messagebox.showerror(
                     title="Download Error",
                     message="Failed to add the download to the queue.",
@@ -438,9 +457,8 @@ def main():
     )
 
     # Download button click.
-    downloadButton.bind(
-        "<Button-1>",
-        lambda event: _onDownloadRequest()
+    downloadButton.configure(
+        command=_onDownloadRequest
     )
 
     # Update scrollable area when its contents change
